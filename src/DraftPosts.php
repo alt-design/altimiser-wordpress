@@ -15,6 +15,10 @@ use WP_Post;
  * so sending the same idea again rewrites its draft, but only while the draft is
  * unpublished and nobody has edited it. Once somebody has published or edited it, it
  * is theirs.
+ *
+ * Its images arrive already in the media library, named by their attachment IDs. One
+ * that cannot be placed is left in the media library and named in the response's
+ * message, and the draft is saved all the same.
  */
 class DraftPosts
 {
@@ -27,6 +31,7 @@ class DraftPosts
         private Collections $collections,
         private MarkdownBlocks $markdown,
         private ?Yoast $yoast,
+        private DraftImages $images,
     ) {}
 
     /**
@@ -66,19 +71,29 @@ class DraftPosts
             return $this->refused('no_body_field', "The {$postType} post type has no editor to write the draft into.");
         }
 
+        [$images, $notes] = $this->images->find($draft->images);
+        $content = $this->markdown->convert($draft->body, $this->images->underHeadings($images));
+
         $id = $existing === null
-            ? $this->create($draft, $postType, $beside)
-            : $this->rewrite($draft, $existing);
+            ? $this->create($draft, $content, $postType, $beside)
+            : $this->rewrite($draft, $content, $existing);
 
         update_post_meta($id, $this->writtenKey, $this->fingerprint($id));
         $this->storeDescription($id, $draft);
 
-        return [
+        $post = get_post($id);
+
+        if ($post instanceof WP_Post) {
+            $notes = [...$notes, ...$this->images->place($post, $images, $this->markdown->unplaced())];
+        }
+
+        return array_filter([
             'status' => $existing === null ? 'created' : 'updated',
             'id' => (string) $id,
             'collection' => $postType,
             'edit_url' => admin_url("post.php?post={$id}&action=edit"),
-        ];
+            'message' => implode(' ', $notes),
+        ]);
     }
 
     private function existing(string $reference): ?WP_Post
@@ -119,14 +134,14 @@ class DraftPosts
         return in_array($post->post_status, ['draft', 'pending', 'auto-draft'], true);
     }
 
-    private function create(DraftRequest $draft, string $postType, ?WP_Post $beside): int
+    private function create(DraftRequest $draft, string $content, string $postType, ?WP_Post $beside): int
     {
         return $this->save('wp_insert_post', [
             'post_type' => $postType,
             'post_status' => 'draft',
             'post_author' => $this->author(),
             'post_title' => $this->title($draft),
-            'post_content' => $this->markdown->convert($draft->body),
+            'post_content' => $content,
             'post_name' => $beside === null ? sanitize_title($draft->title) : "{$beside->post_name}-draft",
             'post_parent' => $beside?->post_parent ?? 0,
             'meta_input' => [$this->referenceKey => $draft->reference],
@@ -145,12 +160,12 @@ class DraftPosts
         return (int) apply_filters('altimiser_draft_author', (int) ($administrators[0] ?? 0));
     }
 
-    private function rewrite(DraftRequest $draft, WP_Post $existing): int
+    private function rewrite(DraftRequest $draft, string $content, WP_Post $existing): int
     {
         return $this->save('wp_update_post', [
             'ID' => $existing->ID,
             'post_title' => $this->title($draft),
-            'post_content' => $this->markdown->convert($draft->body),
+            'post_content' => $content,
         ]);
     }
 

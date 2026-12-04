@@ -51,20 +51,42 @@ class HealthTest extends ReceiverTestCase
             'sitemap.not_declared_in_robots',
             'structured_data.missing',
         ], $health['checks']);
-        $this->assertSame(['content.update', 'content.clear', 'content.draft', 'content.link'], $health['capabilities']);
+        $this->assertSame([
+            'content.update',
+            'content.clear',
+            'content.draft',
+            'content.link',
+            'content.images',
+            'content.draft_images',
+            'content.social_images',
+        ], $health['capabilities']);
         $this->assertSame(['installed' => true, 'version' => WPSEO_VERSION], $health['integrations']['yoast']);
     }
 
-    public function test_withholds_social_tags_when_yoast_is_set_not_to_print_them(): void
+    public function test_withholds_social_tags_and_sharing_images_when_yoast_is_set_not_to_print_them(): void
     {
         WPSEO_Options::set('opengraph', false);
 
-        $checks = $this->dispatch($this->signedRequest())->get_data()['checks'];
+        $health = $this->dispatch($this->signedRequest())->get_data();
 
         WPSEO_Options::set('opengraph', true);
 
-        $this->assertNotContains('open_graph.missing', $checks);
-        $this->assertContains('title.too_long', $checks);
+        $this->assertNotContains('open_graph.missing', $health['checks']);
+        $this->assertContains('title.too_long', $health['checks']);
+        $this->assertNotContains('content.social_images', $health['capabilities']);
+        $this->assertContains('content.images', $health['capabilities']);
+    }
+
+    public function test_offers_no_images_when_the_uploads_folder_cannot_be_used(): void
+    {
+        $broken = static fn (array $uploads): array => [...$uploads, 'error' => 'Unable to create directory.'];
+        add_filter('upload_dir', $broken);
+
+        $capabilities = $this->dispatch($this->signedRequest())->get_data()['capabilities'];
+
+        remove_filter('upload_dir', $broken);
+
+        $this->assertSame(['content.update', 'content.clear', 'content.draft', 'content.link'], $capabilities);
     }
 
     public function test_advertises_only_what_needs_no_seo_plugin_without_one(): void
@@ -82,7 +104,7 @@ class HealthTest extends ReceiverTestCase
             'sitemap.not_declared_in_robots',
             'structured_data.missing',
         ], $health['checks']);
-        $this->assertSame(['content.update', 'content.clear', 'content.draft', 'content.link'], $health['capabilities']);
+        $this->assertSame(['content.update', 'content.clear', 'content.draft', 'content.link', 'content.images', 'content.draft_images'], $health['capabilities']);
         $this->assertSame(['installed' => false], $health['integrations']['yoast']);
     }
 

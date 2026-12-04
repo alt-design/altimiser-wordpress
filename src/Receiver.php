@@ -34,6 +34,12 @@ class Receiver
             'callback' => [$this, 'drafts'],
             'permission_callback' => [$this, 'verifySignature'],
         ]);
+
+        register_rest_route('altimiser/v1', '/assets', [
+            'methods' => WP_REST_Server::CREATABLE,
+            'callback' => [$this, 'assets'],
+            'permission_callback' => [$this, 'verifySignature'],
+        ]);
     }
 
     /**
@@ -85,7 +91,10 @@ class Receiver
             return 'Signature timestamp is outside the accepted window.';
         }
 
-        $expected = 'sha256='.hash_hmac('sha256', "{$timestamp}\n{$request->get_body()}", $secret);
+        $hmac = hash_init('sha256', HASH_HMAC, $secret);
+        hash_update($hmac, "{$timestamp}\n");
+        hash_update($hmac, $request->get_body());
+        $expected = 'sha256='.hash_final($hmac);
 
         if (! hash_equals($expected, (string) $request->get_header('X-Altimiser-Signature'))) {
             return 'Signature does not match.';
@@ -135,16 +144,24 @@ class Receiver
     }
 
     /**
+     * Sharing images go through Yoast's social settings, so they are offered where
+     * Yoast prints social tags, which is when it lists open_graph.missing.
+     *
      * @param  array<int, string>  $checks
      * @return array<int, string>
      */
     private function capabilities(array $checks): array
     {
+        $images = (new MediaImages())->canSave();
+
         return array_keys(array_filter([
             'content.update' => $checks !== [],
             'content.clear' => $checks !== [],
             'content.draft' => true,
             'content.link' => in_array('link.opportunity', $checks, true),
+            'content.images' => $images,
+            'content.draft_images' => $images,
+            'content.social_images' => $images && in_array('open_graph.missing', $checks, true),
         ]));
     }
 
@@ -228,7 +245,8 @@ class Receiver
         }
 
         $languages = new Languages();
-        $posts = new DraftPosts(new ContentResolver($languages), new Collections(), new MarkdownBlocks(), $this->yoast);
+        $images = new DraftImages(new MediaImages(), $this->yoast);
+        $posts = new DraftPosts(new ContentResolver($languages), new Collections(), new MarkdownBlocks(), $this->yoast, $images);
 
         try {
             return new WP_REST_Response($posts->store($draft));
@@ -236,6 +254,21 @@ class Receiver
             return new WP_Error('altimiser_write_failed', $exception->getMessage(), ['status' => 500]);
         } finally {
             $languages->restore();
+        }
+    }
+
+    public function assets(WP_REST_Request $request): WP_REST_Response|WP_Error
+    {
+        try {
+            $image = ImageRequest::fromPayload($request->get_json_params() ?? json_decode($request->get_body(), true));
+        } catch (InvalidArgumentException $exception) {
+            return new WP_Error('altimiser_unreadable', $exception->getMessage(), ['status' => 422]);
+        }
+
+        try {
+            return new WP_REST_Response((new MediaImages())->store($image));
+        } catch (Throwable $exception) {
+            return new WP_Error('altimiser_write_failed', $exception->getMessage(), ['status' => 500]);
         }
     }
 
@@ -250,6 +283,7 @@ class Receiver
 
         return [
             $this->yoast === null ? new InactiveSeoPlugin() : new YoastApplier($this->yoast, $content),
+            ...($this->yoast === null ? [] : [new SocialImageApplier($this->yoast, $content, new MediaImages())]),
             new AltTextApplier($content, $writer),
             new LinkApplier($content, new MentionLinker(), $writer),
             new RobotsApplier(),

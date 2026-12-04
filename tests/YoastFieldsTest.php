@@ -228,7 +228,7 @@ class YoastFieldsTest extends ReceiverTestCase
 
     public function test_reports_a_value_that_came_out_empty_as_failed(): void
     {
-        add_filter('sanitize_post_meta__yoast_wpseo_metadesc', '__return_empty_string', 20);
+        add_filter('wpseo_sanitize_post_meta__yoast_wpseo_metadesc', '__return_empty_string', 20);
 
         $result = $this->sendOne(['check' => 'meta_description.missing', 'current_value' => null]);
 

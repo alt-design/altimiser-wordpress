@@ -16,7 +16,7 @@ class InactiveSeoPlugin implements Applier
 
     public function supports(string $check): bool
     {
-        return in_array(strstr($check, '.', true), ['title', 'meta_description', 'open_graph'], true);
+        return in_array(strstr($check, '.', true), ['title', 'meta_description', 'open_graph', 'social_image'], true);
     }
 
     public function apply(ChangeRequest $change, bool $dryRun): array

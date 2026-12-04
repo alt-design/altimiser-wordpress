@@ -136,6 +136,60 @@ class Yoast
     }
 
     /**
+     * The post's own sharing image: its attachment ID, or its address where one was
+     * chosen without an attachment, or null where it has none.
+     */
+    public function socialImage(WP_Post $post): ?string
+    {
+        return $this->imageReference($this->stored($post, 'opengraph-image-id'), $this->stored($post, 'opengraph-image'));
+    }
+
+    /**
+     * Sets the post's own sharing image to the attachment, or clears it for null.
+     */
+    public function writeSocialImage(WP_Post $post, ?int $attachmentId): void
+    {
+        if ($attachmentId === null) {
+            delete_post_meta($post->ID, $this->storageKey($post, 'opengraph-image'));
+            delete_post_meta($post->ID, $this->storageKey($post, 'opengraph-image-id'));
+            $this->rebuildPost($post);
+
+            return;
+        }
+
+        WPSEO_Meta::set_value('opengraph-image', (string) wp_get_attachment_url($attachmentId), $post->ID);
+        WPSEO_Meta::set_value('opengraph-image-id', (string) $attachmentId, $post->ID);
+        $this->rebuildPost($post);
+    }
+
+    /**
+     * The image Yoast shares for every page that has none of its own, read as
+     * socialImage() reads a post's.
+     */
+    public function defaultSocialImage(): ?string
+    {
+        return $this->imageReference(WPSEO_Options::get('og_default_image_id', ''), WPSEO_Options::get('og_default_image', ''));
+    }
+
+    /**
+     * Sets the default sharing image to the attachment, or clears it for null.
+     */
+    public function writeDefaultSocialImage(?int $attachmentId): void
+    {
+        WPSEO_Options::set('og_default_image_id', $attachmentId ?? '');
+        WPSEO_Options::set('og_default_image', $attachmentId === null ? '' : (string) wp_get_attachment_url($attachmentId));
+    }
+
+    private function imageReference(mixed $id, mixed $url): ?string
+    {
+        if ((int) $id > 0) {
+            return (string) (int) $id;
+        }
+
+        return is_string($url) && $url !== '' ? $url : null;
+    }
+
+    /**
      * A post type's archive has no record of its own, so Yoast keeps its title,
      * description and social text in the wpseo_titles option, and rebuilds the
      * archive's indexable when that option changes.
