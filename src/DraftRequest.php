@@ -6,6 +6,11 @@ use InvalidArgumentException;
 
 class DraftRequest
 {
+    private static int $maximumImages = 4;
+
+    /**
+     * @param  array<int, array{asset: string, place: string, alt: string}>  $images
+     */
     private function __construct(
         public readonly string $reference,
         public readonly string $title,
@@ -13,11 +18,11 @@ class DraftRequest
         public readonly string $body,
         public readonly ?string $collection,
         public readonly ?string $expands,
+        public readonly array $images,
     ) {}
 
     /**
-     * Limits are those the protocol gives. Altimiser leaves out a key with no value,
-     * and a null is read the same way.
+     * Limits are those the protocol gives.
      *
      * @throws InvalidArgumentException with a message fit to show somebody
      */
@@ -27,35 +32,41 @@ class DraftRequest
             throw new InvalidArgumentException('The body needs a reference, title and body, and a collection or a page to expand.');
         }
 
-        $reference = self::text($payload, 'reference', 64, required: true);
-        $title = self::text($payload, 'title', 200, required: true);
-        $body = self::text($payload, 'body', 100000, required: true);
-        $metaDescription = self::text($payload, 'meta_description', 500);
-        $expands = self::text($payload, 'expands', 2000);
-        $collection = self::text($payload, 'collection', 100, required: $expands === null);
+        $reference = Payload::requiredText($payload, 'reference', 64);
+        $title = Payload::requiredText($payload, 'title', 200);
+        $body = Payload::requiredText($payload, 'body', 100000);
+        $metaDescription = Payload::text($payload, 'meta_description', 500);
+        $expands = Payload::text($payload, 'expands', 2000);
+        $collection = Payload::text($payload, 'collection', 100, required: $expands === null);
 
-        return new self($reference, $title, $metaDescription, $body, $collection, $expands);
+        return new self($reference, $title, $metaDescription, $body, $collection, $expands, self::images($payload['images'] ?? null));
     }
 
     /**
-     * @param  array<string, mixed>  $payload
+     * @return array<int, array{asset: string, place: string, alt: string}>
+     *
+     * @throws InvalidArgumentException with a message fit to show somebody
      */
-    private static function text(array $payload, string $key, int $limit, bool $required = false): ?string
+    private static function images(mixed $images): array
     {
-        $value = $payload[$key] ?? null;
-
-        if ($value === null || (is_string($value) && trim($value) === '')) {
-            return $required ? throw new InvalidArgumentException("The {$key} is required.") : null;
+        if ($images === null) {
+            return [];
         }
 
-        if (! is_string($value)) {
-            throw new InvalidArgumentException("The {$key} has to be text.");
+        if (! is_array($images) || ! array_is_list($images) || count($images) > self::$maximumImages) {
+            throw new InvalidArgumentException('The images have to be a list of at most '.self::$maximumImages.'.');
         }
 
-        if (mb_strlen($value) > $limit) {
-            throw new InvalidArgumentException("The {$key} can be at most {$limit} characters.");
-        }
+        return array_map(static function (mixed $image): array {
+            if (! is_array($image)) {
+                throw new InvalidArgumentException('Each image needs an asset and a place.');
+            }
 
-        return $value;
+            return [
+                'asset' => Payload::requiredText($image, 'asset', 255),
+                'place' => Payload::requiredText($image, 'place', 200),
+                'alt' => Payload::text($image, 'alt', 1000) ?? '',
+            ];
+        }, $images);
     }
 }

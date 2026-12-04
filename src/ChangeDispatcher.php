@@ -57,8 +57,9 @@ class ChangeDispatcher
     }
 
     /**
-     * A change stored as a collection's default shows on every page of that type, and
-     * alt text in the media library on every page that prints the image, so either
+     * A change stored as a collection's default shows on every page of that type,
+     * alt text in the media library on every page that prints the image, and the
+     * site's default sharing image on every page without its own, so any of them
      * clears the whole cache. Anything else clears the page it was made for.
      *
      * @param  array<int, array{0: string, 1: array<string, mixed>}>  $landed
@@ -70,7 +71,7 @@ class ChangeDispatcher
         }
 
         foreach ($landed as [, $location]) {
-            if (in_array($location['type'] ?? null, ['collection', 'asset'], true)) {
+            if (in_array($location['type'] ?? null, ['collection', 'asset', 'site'], true)) {
                 $this->pageCache->purgeEverything();
 
                 return;

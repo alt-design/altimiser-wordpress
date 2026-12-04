@@ -10,14 +10,28 @@ namespace AltDesign\Altimiser;
  * draft can become a tag. A [GAP: ...] marker is set aside before the inline
  * rules run and put back as it was written, so an underscore or an asterisk
  * inside one is not taken for emphasis.
+ *
+ * Blocks given by heading are placed directly under the first second level heading
+ * with that text, which is how a draft's images arrive.
  */
 class MarkdownBlocks
 {
-    public function convert(string $markdown): string
+    /** @var array<string, string> */
+    private array $underHeadings = [];
+
+    /**
+     * @param  array<string, string>  $underHeadings  block markup by the text of the heading it goes under
+     */
+    public function convert(string $markdown, array $underHeadings = []): string
     {
         $lines = preg_split('/\R/', trim($markdown)) ?: [];
+        $this->underHeadings = $underHeadings;
 
-        return implode("\n\n", $this->blocks($lines));
+        try {
+            return implode("\n\n", $this->blocks($lines));
+        } finally {
+            $this->underHeadings = [];
+        }
     }
 
     /**
@@ -70,7 +84,7 @@ class MarkdownBlocks
         if (preg_match('/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/', $line, $heading) === 1) {
             $position++;
 
-            return $this->heading(strlen($heading[1]), $heading[2]);
+            return $this->withBlockUnder($this->heading(strlen($heading[1]), $heading[2]), strlen($heading[1]), $heading[2]);
         }
 
         if (preg_match('/^\s{0,3}([-*_])(\s*\1){2,}\s*$/', $line) === 1) {
@@ -95,6 +109,19 @@ class MarkdownBlocks
         $attributes = $level === 2 ? '' : " {\"level\":{$level}}";
 
         return "<!-- wp:heading{$attributes} -->\n<h{$level} class=\"wp-block-heading\">{$this->inline($text)}</h{$level}>\n<!-- /wp:heading -->";
+    }
+
+    private function withBlockUnder(string $heading, int $level, string $text): string
+    {
+        $block = $level === 2 ? ($this->underHeadings[$text] ?? null) : null;
+
+        if ($block === null) {
+            return $heading;
+        }
+
+        unset($this->underHeadings[$text]);
+
+        return "{$heading}\n\n{$block}";
     }
 
     /**

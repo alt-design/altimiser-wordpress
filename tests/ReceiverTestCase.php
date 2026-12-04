@@ -51,10 +51,10 @@ abstract class ReceiverTestCase extends WP_UnitTestCase
         );
     }
 
-    protected function signedPost(string $body): WP_REST_Request
+    protected function signedPost(string $body, string $route = '/altimiser/v1/changes'): WP_REST_Request
     {
         $timestamp = time();
-        $request = new WP_REST_Request('POST', '/altimiser/v1/changes');
+        $request = new WP_REST_Request('POST', $route);
 
         $request->set_body($body);
         $request->set_header('Content-Type', 'application/json');
@@ -104,6 +104,48 @@ abstract class ReceiverTestCase extends WP_UnitTestCase
     protected function dispatch(WP_REST_Request $request): WP_REST_Response
     {
         return rest_get_server()->dispatch($request);
+    }
+
+    protected function imageBytes(string $type = 'jpeg', int $width = 40, int $height = 30): string
+    {
+        $image = imagecreatetruecolor($width, $height);
+        imagefill($image, 0, 0, (int) imagecolorallocate($image, 200, 120, 40));
+
+        ob_start();
+        match ($type) {
+            'png' => imagepng($image),
+            'webp' => imagewebp($image),
+            default => imagejpeg($image),
+        };
+
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function sendImage(array $overrides = [], ?string $bytes = null): WP_REST_Response
+    {
+        $body = json_encode([
+            'reference' => 'generated-image-17',
+            'filename' => 'a-loft-with-a-skylight-17.jpg',
+            'mime_type' => 'image/jpeg',
+            'data' => base64_encode($bytes ?? $this->imageBytes()),
+            'alt' => 'A loft room with a skylight over a reading chair',
+            ...$overrides,
+        ]);
+
+        return $this->dispatch($this->signedPost((string) $body, '/altimiser/v1/assets'));
+    }
+
+    /**
+     * Saves an image through POST /assets, as Altimiser does before naming it.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    protected function savedImage(array $overrides = []): string
+    {
+        return $this->sendImage($overrides)->get_data()['asset'];
     }
 
     protected function assertRefused(WP_REST_Response $response, string $message): void

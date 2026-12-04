@@ -2,7 +2,7 @@
 
 Connects a WordPress site to Altimiser. It implements Altimiser's receiver protocol, which is kept with Altimiser itself, and it is held to that document rather than to the [Statamic receiver](https://github.com/alt-design/altimiser-statamic), with which it shares no code.
 
-It applies the changes Altimiser sends to titles, meta descriptions and Open Graph text, by writing to Yoast SEO's own fields. It also writes image alt text, links a page to another it already names, fixes robots.txt, adds structured data, and saves drafts of new pages. Without Yoast SEO active a site can still connect and take all of those, but `GET /health` advertises none of the Yoast checks, Altimiser reports the gap as `receiver.no_seo_plugin`, and no title, description or social text is changed.
+It applies the changes Altimiser sends to titles, meta descriptions, Open Graph text and sharing images, by writing to Yoast SEO's own fields. It also writes image alt text, links a page to another it already names, fixes robots.txt, adds structured data, saves the images Altimiser makes into the media library, and saves drafts of new pages with those images in them. Without Yoast SEO active a site can still connect and take all of those, but `GET /health` advertises none of the Yoast checks, Altimiser reports the gap as `receiver.no_seo_plugin`, and no title, description, social text or sharing image is changed.
 
 ## Requirements
 
@@ -60,6 +60,7 @@ It reports what structured data and drafts can use as well: `collections`, the p
 | `title.missing`, `too_short`, `too_long`, `irrelevant`, `duplicate` | SEO title |
 | `meta_description.missing`, `too_short`, `too_long`, `irrelevant`, `duplicate` | Meta description |
 | `open_graph.missing` for `og:title` and `og:description`, while Yoast SEO's social tags are switched on | Social title and description |
+| `social_image.page` and `social_image.site`, while Yoast SEO's social tags are switched on | The page's social image, or Yoast SEO's default social image |
 
 These are written to the post, page, custom post type or taxonomy term the URL belongs to, as long as its type has public pages. A shared template is never edited and a meta title is never written to `post_title`.
 
@@ -99,6 +100,10 @@ The block arrives as a JSON template and is printed in the head of single posts 
 
 A block for any post type but pages is kept once, as that type's default, and every post of the type uses it unless it has its own. Later posts of the type are reported as already done, and an existing default is left in place as `default_present`. Pages keep a block each. The `altimiser_structured_data_default_exclusions` filter lists the post types that keep a block per post. A block that does not render to valid JSON for the page prints nothing and is refused as `invalid_markup`.
 
+### Sharing images
+
+A page found with no `og:image` gets one once an image Altimiser made is approved for it. The image is saved to the media library first, and the change names it by its attachment ID. `social_image.page` sets it as that page's social image in Yoast SEO. `social_image.site` sets it as Yoast SEO's default social image, which Yoast shares for every page without its own, so the first page sent writes it and the rest are reported as already done. Either is written only where nothing was set: a page image somebody chose is refused as `value_changed`, and an existing default is left in place as `default_present`. A revert clears the field again, as long as it still holds the image that was written. An image that is not in the media library is refused as `not_found`.
+
 `canonical.missing` is left to a developer. Yoast SEO prints a canonical itself except on noindex pages, so a missing one points to something else on the site.
 
 A change is refused rather than guessed at, and the finding goes to a person:
@@ -117,7 +122,7 @@ A change is refused rather than guessed at, and the finding goes to a person:
 | `page_builder` | The page is built with Elementor, Beaver Builder, Divi, WPBakery, Avada, Oxygen, Bricks or SiteOrigin, or its content holds another builder's shortcodes. These keep the page in their own data or in shortcode settings, where an edit would be lost or break the layout. Alt text still goes into the media library, which they print |
 | `invalid_change` | A link change arrived without the words to link or where to link them, or pointing off the site, or a sitemap address that is not on the site |
 | `invalid_markup` | A structured data block does not render to valid JSON for the page, usually because it names a variable or global the site does not have |
-| `default_present` | The post type already has a structured data default, which was left in place |
+| `default_present` | The post type already has a structured data default, or the site already has a default sharing image, which was left in place |
 
 If Yoast SEO is not active when one of its changes arrives, nothing is attempted and the change comes back as `failed` with the reason `seo_plugin_inactive`. That keeps its approval, so it goes out again on the next apply.
 
@@ -129,9 +134,17 @@ Each request attempts up to 10 changes within 45 seconds and hands the rest back
 
 Altimiser can send a new page to `POST /drafts`, and the plugin saves it as a draft for an editor to finish and publish. The Markdown body becomes block markup, with each `[GAP: ...]` left where it is for the editor to fill. The draft goes into the post type Altimiser names, or beside the page it expands, with a slug ending in `-draft`. The meta description goes to Yoast SEO's field where it is active. A new draft belongs to the site's first administrator, or to whichever user ID the `altimiser_draft_author` filter returns. Sending the same idea again rewrites its draft while it is still a draft or pending review and nobody has changed its title or body. A draft an editor has worked on is refused as `edited`, and one that has been published as `already_published`. A signed request has no user, so the draft has no author: set one before publishing, or the byline and `{{ author_name }}` stay empty. Drafts need pretty permalinks, because post types are only offered as destinations with an address.
 
+A draft can name up to four images already saved to the media library. The one placed `featured` becomes the post's featured image and, with Yoast SEO active, its social image. Each of the others goes in as an image block straight after the `##` heading it names, which has to match the heading's text exactly. Its alt text is the one Altimiser sends, or the media library's when none is. Rewriting a draft does not add a second copy of an image. The draft is saved even when an image cannot be placed, and the response's `message` says why and where the image is: the draft has no heading by that name, the post type has no featured image, or the image is not in the media library at all and was left out.
+
+## Images
+
+Altimiser saves an image it made with `POST /assets` before naming it in a draft or a sharing image change. The plugin puts the file into the media library as it arrives, with its alt text and the file name Altimiser gives it, and answers with the attachment ID, which Altimiser uses as the image's `asset` from then on. WordPress still makes its usual smaller sizes, but the original stays the attachment's own file rather than being scaled down, rotated or converted, so the content credentials an image generator writes into it are kept.
+
+Sending the same image again returns the one already saved, with whatever alt text the site has given it since, and saves it afresh only if its file has gone. An image is refused as `not_an_image` when its data is not the type its file name and `mime_type` say, as `too_large` over 8000 pixels on a side or 40 megapixels in all, and as `no_container` when the uploads folder cannot be written to. `GET /health` only lists `content.images` and `content.draft_images` while the uploads folder can be written to, and `content.social_images` only while Yoast SEO's social tags are switched on as well.
+
 ## Page caches
 
-A request that applies something, or finds it already in place, purges the pages it changed, once, during the request, after Yoast has rebuilt what the page prints. Storing a post type's structured data default, or alt text in the media library, purges the whole cache instead, since every page of that type or showing that image changes. A dry run never purges anything.
+A request that applies something, or finds it already in place, purges the pages it changed, once, during the request, after Yoast has rebuilt what the page prints. Storing a post type's structured data default, the site's default sharing image, or alt text in the media library, purges the whole cache instead, since every page of that type or showing that image changes. A dry run never purges anything.
 
 | Plugin | What is purged | How it was checked |
 | --- | --- | --- |
@@ -194,7 +207,7 @@ To publish a release, change `Version` in `altimiser.php` on `main`, then push a
 
 ## Uninstalling
 
-Deleting the plugin removes its settings, the counts it keeps and every editor's connection, on every site of a network. Changes it applied are the site's content by then, and stay, except a sitemap declared in the `robots.txt` WordPress prints and stored structured data, which only the plugin printed. Drafts stay, and keep the reference that ties them to Altimiser.
+Deleting the plugin removes its settings, the counts it keeps and every editor's connection, on every site of a network. Changes it applied are the site's content by then, and stay, except a sitemap declared in the `robots.txt` WordPress prints and stored structured data, which only the plugin printed. Drafts and saved images stay, and keep the reference that ties them to Altimiser.
 
 Deactivating the plugin stops it printing structured data and the sitemap line in WordPress's `robots.txt` as well, though both come back on reactivation. Until then Altimiser's next scan finds them missing again.
 
