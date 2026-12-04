@@ -81,26 +81,19 @@ class DraftPosts
         update_post_meta($id, $this->writtenKey, $this->fingerprint($id));
         $this->storeDescription($id, $draft);
 
-        $notes = [...$notes, $this->feature($id, $images), ...$this->images->unplaced($images, $content)];
+        $post = get_post($id);
+
+        if ($post instanceof WP_Post) {
+            $notes = [...$notes, ...$this->images->place($post, $images, $this->markdown->unplaced())];
+        }
 
         return array_filter([
             'status' => $existing === null ? 'created' : 'updated',
             'id' => (string) $id,
             'collection' => $postType,
             'edit_url' => admin_url("post.php?post={$id}&action=edit"),
-            'message' => implode(' ', array_filter($notes)),
+            'message' => implode(' ', $notes),
         ]);
-    }
-
-    /**
-     * @param  array<int, array{attachment: WP_Post, place: string, alt: string}>  $images
-     */
-    private function feature(int $id, array $images): ?string
-    {
-        $featured = $this->images->featured($images);
-        $post = get_post($id);
-
-        return $featured === null || ! $post instanceof WP_Post ? null : $this->images->feature($post, $featured['attachment']);
     }
 
     private function existing(string $reference): ?WP_Post

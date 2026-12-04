@@ -141,23 +141,24 @@ class Yoast
      */
     public function socialImage(WP_Post $post): ?string
     {
-        return $this->imageReference(
-            get_post_meta($post->ID, WPSEO_Meta::$meta_prefix.'opengraph-image-id', true),
-            get_post_meta($post->ID, WPSEO_Meta::$meta_prefix.'opengraph-image', true),
-        );
+        return $this->imageReference($this->stored($post, 'opengraph-image-id'), $this->stored($post, 'opengraph-image'));
     }
 
-    public function setSocialImage(WP_Post $post, int $attachmentId, string $url): void
+    /**
+     * Sets the post's own sharing image to the attachment, or clears it for null.
+     */
+    public function writeSocialImage(WP_Post $post, ?int $attachmentId): void
     {
-        WPSEO_Meta::set_value('opengraph-image', $url, $post->ID);
+        if ($attachmentId === null) {
+            delete_post_meta($post->ID, $this->storageKey($post, 'opengraph-image'));
+            delete_post_meta($post->ID, $this->storageKey($post, 'opengraph-image-id'));
+            $this->rebuildPost($post);
+
+            return;
+        }
+
+        WPSEO_Meta::set_value('opengraph-image', (string) wp_get_attachment_url($attachmentId), $post->ID);
         WPSEO_Meta::set_value('opengraph-image-id', (string) $attachmentId, $post->ID);
-        $this->rebuildPost($post);
-    }
-
-    public function clearSocialImage(WP_Post $post): void
-    {
-        delete_post_meta($post->ID, WPSEO_Meta::$meta_prefix.'opengraph-image');
-        delete_post_meta($post->ID, WPSEO_Meta::$meta_prefix.'opengraph-image-id');
         $this->rebuildPost($post);
     }
 
@@ -170,16 +171,13 @@ class Yoast
         return $this->imageReference(WPSEO_Options::get('og_default_image_id', ''), WPSEO_Options::get('og_default_image', ''));
     }
 
-    public function setDefaultSocialImage(int $attachmentId, string $url): void
+    /**
+     * Sets the default sharing image to the attachment, or clears it for null.
+     */
+    public function writeDefaultSocialImage(?int $attachmentId): void
     {
-        WPSEO_Options::set('og_default_image_id', $attachmentId);
-        WPSEO_Options::set('og_default_image', $url);
-    }
-
-    public function clearDefaultSocialImage(): void
-    {
-        WPSEO_Options::set('og_default_image_id', '');
-        WPSEO_Options::set('og_default_image', '');
+        WPSEO_Options::set('og_default_image_id', $attachmentId ?? '');
+        WPSEO_Options::set('og_default_image', $attachmentId === null ? '' : (string) wp_get_attachment_url($attachmentId));
     }
 
     private function imageReference(mixed $id, mixed $url): ?string

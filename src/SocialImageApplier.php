@@ -14,9 +14,6 @@ use WP_Post;
  */
 class SocialImageApplier implements Applier
 {
-    /** @var array<int, string> */
-    private array $checks = ['social_image.site', 'social_image.page'];
-
     public function __construct(private Yoast $yoast, private ContentResolver $content, private MediaImages $images) {}
 
     /**
@@ -30,21 +27,33 @@ class SocialImageApplier implements Applier
 
     public function supports(string $check): bool
     {
-        return in_array($check, $this->checks, true);
+        return in_array($check, ['social_image.site', 'social_image.page'], true);
     }
 
     public function apply(ChangeRequest $change, bool $dryRun): array
     {
-        if (trim($change->suggestedValue ?? '') === '' && ! $change->isRevertToEmpty()) {
+        if ($change->isRevertToEmpty()) {
+            return $this->applyImage($change, null, $dryRun);
+        }
+
+        if (trim($change->suggestedValue ?? '') === '') {
             return ChangeResult::skipped($change->id, 'no_suggestion', 'There is no image to use for this change.');
         }
 
-        $image = $change->isRevertToEmpty() ? null : $this->images->attachment((string) $change->suggestedValue);
+        $image = $this->images->attachment((string) $change->suggestedValue);
 
-        if ($image === null && ! $change->isRevertToEmpty()) {
+        if ($image === null) {
             return ChangeResult::skipped($change->id, 'not_found', "The image {$change->suggestedValue} is not in the media library.");
         }
 
+        return $this->applyImage($change, $image, $dryRun);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function applyImage(ChangeRequest $change, ?WP_Post $image, bool $dryRun): array
+    {
         return $change->check === 'social_image.site'
             ? $this->applyToSite($change, $image, $dryRun)
             : $this->applyToPage($change, $image, $dryRun);
@@ -55,29 +64,19 @@ class SocialImageApplier implements Applier
      */
     private function applyToSite(ChangeRequest $change, ?WP_Post $image, bool $dryRun): array
     {
-        $location = ['type' => 'site', 'option' => 'wpseo_social', 'field' => 'og_default_image_id'];
-        $from = $this->yoast->defaultSocialImage();
-        $to = $image === null ? null : (string) $image->ID;
+        $leftInPlace = $change->revert
+            ? ChangeResult::skipped($change->id, 'value_changed', 'The default sharing image has changed since, so it was left in place.')
+            : ChangeResult::skipped($change->id, 'default_present', 'The site already has a default sharing image, which was left in place.');
 
-        if ($from === $to) {
-            return ChangeResult::alreadyApplied($change->id, $location, $to === null ? 'The default sharing image is already empty.' : 'The default sharing image is already this image.');
-        }
-
-        if ($from !== $this->expected($change)) {
-            return $change->revert
-                ? ChangeResult::skipped($change->id, 'value_changed', 'The default sharing image has changed since, so it was left in place.')
-                : ChangeResult::skipped($change->id, 'default_present', 'The site already has a default sharing image, which was left in place.');
-        }
-
-        if ($dryRun) {
-            return ChangeResult::applied($change->id, $location, $from, $to);
-        }
-
-        $image === null
-            ? $this->yoast->clearDefaultSocialImage()
-            : $this->yoast->setDefaultSocialImage($image->ID, $this->images->url($image));
-
-        return $this->written($change, $location, $from, $to, $this->yoast->defaultSocialImage());
+        return $this->replace(
+            $change,
+            $image,
+            $dryRun,
+            ['type' => 'setting', 'option' => 'wpseo_social', 'field' => 'og_default_image_id'],
+            $leftInPlace,
+            fn (): ?string => $this->yoast->defaultSocialImage(),
+            fn (?int $attachmentId) => $this->yoast->writeDefaultSocialImage($attachmentId),
+        );
     }
 
     /**
@@ -85,7 +84,7 @@ class SocialImageApplier implements Applier
      */
     private function applyToPage(ChangeRequest $change, ?WP_Post $image, bool $dryRun): array
     {
-        $record = $this->content->find($change->url) ?? $this->content->findArchive($change->url);
+        $record = $this->content->find($change->url);
 
         if ($record === null) {
             return ChangeResult::skipped($change->id, 'not_found', "Nothing editable answers to {$change->url}.");
@@ -95,44 +94,48 @@ class SocialImageApplier implements Applier
             return ChangeResult::skipped($change->id, 'no_field', 'Only a post or a page can be given a sharing image of its own here.');
         }
 
-        $location = ['type' => 'post', 'id' => $record->ID, 'collection' => $record->post_type, 'field' => '_yoast_wpseo_opengraph-image-id'];
-        $from = $this->yoast->socialImage($record);
+        return $this->replace(
+            $change,
+            $image,
+            $dryRun,
+            ['type' => 'post', 'id' => $record->ID, 'collection' => $record->post_type, 'field' => $this->yoast->storageKey($record, 'opengraph-image-id')],
+            ChangeResult::skipped($change->id, 'value_changed', 'This page has a different sharing image, which was left in place.'),
+            fn (): ?string => $this->yoast->socialImage($record),
+            fn (?int $attachmentId) => $this->yoast->writeSocialImage($record, $attachmentId),
+        );
+    }
+
+    /**
+     * Writes the image where the change expects to find the one it was made against,
+     * which for a new image is none.
+     *
+     * @param  array<string, mixed>  $location
+     * @param  array<string, mixed>  $leftInPlace  the answer when another image is there
+     * @param  callable(): ?string  $read
+     * @param  callable(?int): void  $write
+     * @return array<string, mixed>
+     */
+    private function replace(ChangeRequest $change, ?WP_Post $image, bool $dryRun, array $location, array $leftInPlace, callable $read, callable $write): array
+    {
+        $from = $read();
         $to = $image === null ? null : (string) $image->ID;
+        $expected = trim($change->currentValue ?? '') === '' ? null : $change->currentValue;
 
         if ($from === $to) {
             return ChangeResult::alreadyApplied($change->id, $location, $to === null ? 'The sharing image is already empty.' : 'The sharing image is already this image.');
         }
 
-        if ($from !== $this->expected($change)) {
-            return ChangeResult::skipped($change->id, 'value_changed', 'This page has a different sharing image, which was left in place.');
+        if ($from !== $expected) {
+            return $leftInPlace;
         }
 
         if ($dryRun) {
             return ChangeResult::applied($change->id, $location, $from, $to);
         }
 
-        $image === null
-            ? $this->yoast->clearSocialImage($record)
-            : $this->yoast->setSocialImage($record, $image->ID, $this->images->url($image));
+        $write($image?->ID);
 
-        return $this->written($change, $location, $from, $to, $this->yoast->socialImage($record));
-    }
-
-    /**
-     * The image the change expects to find in place, which for a new one is none.
-     */
-    private function expected(ChangeRequest $change): ?string
-    {
-        return trim($change->currentValue ?? '') === '' ? null : $change->currentValue;
-    }
-
-    /**
-     * @param  array<string, mixed>  $location
-     * @return array<string, mixed>
-     */
-    private function written(ChangeRequest $change, array $location, ?string $from, ?string $to, ?string $stored): array
-    {
-        return $stored === $to
+        return $read() === $to
             ? ChangeResult::applied($change->id, $location, $from, $to)
             : ChangeResult::failed($change->id, 'write_failed', "{$location['field']} does not hold the image after writing it.");
     }

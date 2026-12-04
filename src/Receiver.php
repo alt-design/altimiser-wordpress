@@ -91,7 +91,10 @@ class Receiver
             return 'Signature timestamp is outside the accepted window.';
         }
 
-        $expected = 'sha256='.hash_hmac('sha256', "{$timestamp}\n{$request->get_body()}", $secret);
+        $hmac = hash_init('sha256', HASH_HMAC, $secret);
+        hash_update($hmac, "{$timestamp}\n");
+        hash_update($hmac, $request->get_body());
+        $expected = 'sha256='.hash_final($hmac);
 
         if (! hash_equals($expected, (string) $request->get_header('X-Altimiser-Signature'))) {
             return 'Signature does not match.';
@@ -257,7 +260,7 @@ class Receiver
     public function assets(WP_REST_Request $request): WP_REST_Response|WP_Error
     {
         try {
-            $image = ImageRequest::fromPayload(json_decode($request->get_body(), true));
+            $image = ImageRequest::fromPayload($request->get_json_params() ?? json_decode($request->get_body(), true));
         } catch (InvalidArgumentException $exception) {
             return new WP_Error('altimiser_unreadable', $exception->getMessage(), ['status' => 422]);
         }

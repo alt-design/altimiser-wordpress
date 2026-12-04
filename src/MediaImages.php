@@ -25,9 +25,6 @@ class MediaImages
 
     private int $maximumPixels = 40000000;
 
-    /** @var array<string, string> */
-    private array $typesByExtension = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
-
     public function canSave(): bool
     {
         $uploads = wp_upload_dir(null, false);
@@ -87,11 +84,9 @@ class MediaImages
      */
     private function isImageOfType(array|false $size, ImageRequest $image): bool
     {
-        $extension = pathinfo($image->filename, PATHINFO_EXTENSION);
-
         return $size !== false
             && $size['mime'] === $image->mimeType
-            && ($this->typesByExtension[$extension] ?? null) === $image->mimeType;
+            && wp_check_filetype($image->filename)['type'] === $image->mimeType;
     }
 
     /**

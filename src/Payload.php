@@ -14,12 +14,12 @@ class Payload
      *
      * @throws InvalidArgumentException with a message fit to show somebody
      */
-    public static function text(array $payload, string $key, int $limit, bool $required = false): ?string
+    public static function text(array $payload, string $key, int $limit): ?string
     {
         $value = $payload[$key] ?? null;
 
         if ($value === null || (is_string($value) && trim($value) === '')) {
-            return $required ? throw new InvalidArgumentException("The {$key} is required.") : null;
+            return null;
         }
 
         if (! is_string($value)) {
@@ -40,6 +40,6 @@ class Payload
      */
     public static function requiredText(array $payload, string $key, int $limit): string
     {
-        return (string) self::text($payload, $key, $limit, required: true);
+        return self::text($payload, $key, $limit) ?? throw new InvalidArgumentException("The {$key} is required.");
     }
 }

@@ -58,9 +58,10 @@ class ChangeDispatcher
 
     /**
      * A change stored as a collection's default shows on every page of that type,
-     * alt text in the media library on every page that prints the image, and the
-     * site's default sharing image on every page without its own, so any of them
-     * clears the whole cache. Anything else clears the page it was made for.
+     * alt text in the media library on every page that prints the image, and a
+     * setting for the whole site, such as the default sharing image, on every page,
+     * so any of them clears the whole cache. Anything else clears the page it was
+     * made for.
      *
      * @param  array<int, array{0: string, 1: array<string, mixed>}>  $landed
      */
@@ -71,7 +72,7 @@ class ChangeDispatcher
         }
 
         foreach ($landed as [, $location]) {
-            if (in_array($location['type'] ?? null, ['collection', 'asset', 'site'], true)) {
+            if ($this->showsOnEveryPage($location)) {
                 $this->pageCache->purgeEverything();
 
                 return;
@@ -79,6 +80,22 @@ class ChangeDispatcher
         }
 
         $this->pageCache->purge(array_column($landed, 0));
+    }
+
+    /**
+     * A setting with a collection belongs to that post type's archive alone.
+     *
+     * @param  array<string, mixed>  $location
+     */
+    private function showsOnEveryPage(array $location): bool
+    {
+        $type = $location['type'] ?? null;
+
+        if ($type === 'setting') {
+            return ! isset($location['collection']);
+        }
+
+        return in_array($type, ['collection', 'asset'], true);
     }
 
     /**

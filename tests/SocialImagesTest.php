@@ -135,7 +135,7 @@ class SocialImagesTest extends ReceiverTestCase
         ]);
 
         $this->assertSame(['applied', 'already_applied'], array_column($results, 'status'));
-        $this->assertSame(['type' => 'site', 'option' => 'wpseo_social', 'field' => 'og_default_image_id'], $results[0]['location']);
+        $this->assertSame(['type' => 'setting', 'option' => 'wpseo_social', 'field' => 'og_default_image_id'], $results[0]['location']);
         $this->assertSame([wp_get_attachment_url((int) $asset)], $this->sharedImages($this->pageId));
     }
 
@@ -174,6 +174,15 @@ class SocialImagesTest extends ReceiverTestCase
         ]);
 
         $this->assertSame(['not_found', 'not_found'], array_column($results, 'reason'));
+    }
+
+    public function test_keeps_the_change_approved_while_yoast_is_inactive(): void
+    {
+        $receiver = new AltDesign\Altimiser\Receiver(dirname(__DIR__).'/altimiser.php', null);
+
+        $response = $receiver->changes($this->signedPost((string) json_encode(['changes' => [$this->sharingImage('social_image.page', '17')]])));
+
+        $this->assertSame('seo_plugin_inactive', $response->get_data()['results'][0]['reason']);
     }
 
     public function test_purges_every_page_once_the_default_changes(): void

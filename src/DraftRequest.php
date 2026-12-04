@@ -37,7 +37,9 @@ class DraftRequest
         $body = Payload::requiredText($payload, 'body', 100000);
         $metaDescription = Payload::text($payload, 'meta_description', 500);
         $expands = Payload::text($payload, 'expands', 2000);
-        $collection = Payload::text($payload, 'collection', 100, required: $expands === null);
+        $collection = $expands === null
+            ? Payload::requiredText($payload, 'collection', 100)
+            : Payload::text($payload, 'collection', 100);
 
         return new self($reference, $title, $metaDescription, $body, $collection, $expands, self::images($payload['images'] ?? null));
     }

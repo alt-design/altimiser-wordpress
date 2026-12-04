@@ -49,18 +49,19 @@ class DraftImagesTest extends ReceiverTestCase
         return get_post((int) $response->get_data()['id']);
     }
 
-    public function test_sets_the_featured_image_as_the_posts_featured_image_and_its_yoast_social_image(): void
+    public function test_sets_the_featured_image_which_yoast_shares_once_the_draft_is_published(): void
     {
         $asset = $this->savedImage();
 
         $response = $this->sendDraft([['asset' => $asset, 'place' => 'featured', 'alt' => 'A bright loft room']]);
         $post = $this->post($response);
+        wp_publish_post($post);
 
         $this->assertSame('created', $response->get_data()['status']);
         $this->assertArrayNotHasKey('message', $response->get_data());
         $this->assertSame((int) $asset, get_post_thumbnail_id($post));
-        $this->assertSame($asset, get_post_meta($post->ID, '_yoast_wpseo_opengraph-image-id', true));
-        $this->assertSame(wp_get_attachment_url((int) $asset), get_post_meta($post->ID, '_yoast_wpseo_opengraph-image', true));
+        $this->assertSame('', get_post_meta($post->ID, '_yoast_wpseo_opengraph-image-id', true));
+        $this->assertSame([wp_get_attachment_url((int) $asset)], array_column(YoastSEO()->meta->for_post($post->ID)->open_graph_images, 'url'));
     }
 
     public function test_places_a_body_image_under_its_heading_as_an_image_block(): void

@@ -17,21 +17,26 @@ namespace AltDesign\Altimiser;
 class MarkdownBlocks
 {
     /** @var array<string, string> */
-    private array $underHeadings = [];
+    private array $unplaced = [];
 
     /**
      * @param  array<string, string>  $underHeadings  block markup by the text of the heading it goes under
      */
     public function convert(string $markdown, array $underHeadings = []): string
     {
-        $lines = preg_split('/\R/', trim($markdown)) ?: [];
-        $this->underHeadings = $underHeadings;
+        $this->unplaced = $underHeadings;
 
-        try {
-            return implode("\n\n", $this->blocks($lines));
-        } finally {
-            $this->underHeadings = [];
-        }
+        return implode("\n\n", $this->blocks(preg_split('/\R/', trim($markdown)) ?: []));
+    }
+
+    /**
+     * The blocks given to the last conversion that had no heading to go under.
+     *
+     * @return array<string, string>
+     */
+    public function unplaced(): array
+    {
+        return $this->unplaced;
     }
 
     /**
@@ -84,7 +89,7 @@ class MarkdownBlocks
         if (preg_match('/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/', $line, $heading) === 1) {
             $position++;
 
-            return $this->withBlockUnder($this->heading(strlen($heading[1]), $heading[2]), strlen($heading[1]), $heading[2]);
+            return $this->withBlockUnder(strlen($heading[1]), $heading[2]);
         }
 
         if (preg_match('/^\s{0,3}([-*_])(\s*\1){2,}\s*$/', $line) === 1) {
@@ -111,15 +116,16 @@ class MarkdownBlocks
         return "<!-- wp:heading{$attributes} -->\n<h{$level} class=\"wp-block-heading\">{$this->inline($text)}</h{$level}>\n<!-- /wp:heading -->";
     }
 
-    private function withBlockUnder(string $heading, int $level, string $text): string
+    private function withBlockUnder(int $level, string $text): string
     {
-        $block = $level === 2 ? ($this->underHeadings[$text] ?? null) : null;
+        $heading = $this->heading($level, $text);
+        $block = $level === 2 ? ($this->unplaced[$text] ?? null) : null;
 
         if ($block === null) {
             return $heading;
         }
 
-        unset($this->underHeadings[$text]);
+        unset($this->unplaced[$text]);
 
         return "{$heading}\n\n{$block}";
     }
