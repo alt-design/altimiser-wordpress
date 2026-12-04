@@ -56,7 +56,9 @@ class DraftRequest
         }
 
         if (! is_array($images) || ! array_is_list($images) || count($images) > self::$maximumImages) {
-            throw new InvalidArgumentException('The images have to be a list of at most '.self::$maximumImages.'.');
+            $maximum = self::$maximumImages;
+
+            throw new InvalidArgumentException("The images have to be a list of at most {$maximum}.");
         }
 
         return array_map(static function (mixed $image): array {

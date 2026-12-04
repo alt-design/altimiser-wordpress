@@ -54,7 +54,8 @@ class DraftImages
 
         foreach ($images as $image) {
             if ($image['place'] !== 'featured') {
-                $blocks[$image['place']] = $this->block($image['attachment'], $image['alt']);
+                $block = $this->block($image['attachment'], $image['alt']);
+                $blocks[$image['place']] = isset($blocks[$image['place']]) ? "{$blocks[$image['place']]}\n\n{$block}" : $block;
             }
         }
 

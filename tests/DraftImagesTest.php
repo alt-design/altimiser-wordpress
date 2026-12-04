@@ -78,6 +78,17 @@ class DraftImagesTest extends ReceiverTestCase
         $this->assertSame(0, get_post_thumbnail_id($post));
     }
 
+    public function test_places_two_images_under_one_heading(): void
+    {
+        $first = $this->savedImage();
+        $second = $this->savedImage(['reference' => 'generated-image-18', 'filename' => 'another-18.jpg']);
+
+        $post = $this->post($this->sendDraft([['asset' => $first, 'place' => 'What it involves'], ['asset' => $second, 'place' => 'What it involves']]));
+
+        $this->assertStringContainsString("wp-image-{$first}\"", $post->post_content);
+        $this->assertStringContainsString("wp-image-{$second}\"", $post->post_content);
+    }
+
     public function test_uses_the_alt_text_in_the_media_library_when_none_is_sent(): void
     {
         $asset = $this->savedImage();
